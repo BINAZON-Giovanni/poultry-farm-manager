@@ -56,7 +56,7 @@ crée les comptes `admin` et `papa` (mot de passe `poulailler2026`), deux lots e
 
 ## Mise en production (un seul serveur)
 
-**VPS IONOS / Ubuntu : suis le guide pas à pas [DEPLOIEMENT.md](DEPLOIEMENT.md)** (scripts prêts dans `deploy/`).
+**VPS IONOS (Ubuntu 24.04 ou AlmaLinux 9) : suis le guide pas à pas [DEPLOIEMENT.md](DEPLOIEMENT.md)** (scripts prêts dans `deploy/`).
 Principe général, pour un autre hébergeur :
 
 Django sert à la fois l'API et le build Angular (via WhiteNoise) :

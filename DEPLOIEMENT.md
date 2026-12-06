@@ -1,10 +1,10 @@
-# Mise en ligne sur un VPS IONOS (Ubuntu 24.04)
+# Mise en ligne sur un VPS IONOS (Ubuntu 24.04 ou AlmaLinux 9)
 
 Ce guide met « Mon Poulailler » en ligne sur ton VPS, en HTTPS, avec une sauvegarde automatique de la base chaque nuit.
 Compte environ 30 minutes, dont une bonne partie d'attente.
 
 **Il te faut :**
-- ton VPS IONOS, installé avec **Ubuntu 24.04** ;
+- ton VPS IONOS, installé avec **Ubuntu 24.04** ou **AlmaLinux 9** (les scripts détectent le système tout seuls) ;
 - un **nom de domaine**, par exemple `mon-poulailler.fr` ;
 - le **fuseau horaire du poulailler**, par exemple `Europe/Paris`, `Africa/Abidjan`, `Africa/Douala`, `America/Montreal`.
 
@@ -46,8 +46,16 @@ Réponds `yes` à la première question, puis colle le mot de passe root. Rien n
 
 ## 4. Télécharger le projet sur le serveur
 
+Sur **Ubuntu** :
+
 ```bash
 apt-get update && apt-get install -y git
+```
+
+Sur **AlmaLinux** :
+
+```bash
+dnf install -y git
 ```
 
 ```bash
@@ -66,9 +74,11 @@ Le script installe et configure tout le serveur :
 - le système à jour, avec les mises à jour de sécurité automatiques ;
 - Python et Node.js, puis la compilation de l'application (5 à 10 minutes) ;
 - gunicorn et nginx, qui font tourner l'application et la rendent accessible ;
-- un pare-feu, qui n'ouvre que les ports SSH, HTTP et HTTPS ;
+- un pare-feu (ufw sur Ubuntu, firewalld sur AlmaLinux), qui n'ouvre que les ports SSH, HTTP et HTTPS ;
 - le certificat **HTTPS** gratuit (Let's Encrypt) ;
 - une **sauvegarde de la base chaque nuit à 3 h 15**, conservée 30 jours.
+
+Sur AlmaLinux, le script installe aussi un SQLite récent pour l'application (celui du système est trop ancien pour Django) et règle SELinux pour nginx : tu n'as rien à faire.
 
 Si le script signale que le domaine ne pointe pas encore vers le serveur, attends que le DNS se mette à jour (étape 2). Lance ensuite la commande `certbot` qu'il affiche.
 

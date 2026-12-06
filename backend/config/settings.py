@@ -9,6 +9,19 @@ from pathlib import Path
 
 import dj_database_url
 
+# AlmaLinux / RHEL 9 fournit SQLite 3.34, trop ancien pour Django 6 (3.37 minimum).
+# Dans ce cas, deploy/construire.sh installe « sqlean.py » (SQLite récent intégré),
+# qu'on substitue ici au module sqlite3 standard. Sans effet sur Ubuntu, macOS ou Windows.
+import sqlite3 as _sqlite3  # noqa: E402
+
+if _sqlite3.sqlite_version_info < (3, 37):
+    try:
+        from config import sqlite_recent
+    except ImportError:
+        pass
+    else:
+        sqlite_recent.activer()
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
