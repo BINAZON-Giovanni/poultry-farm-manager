@@ -5,7 +5,7 @@ from decimal import Decimal
 from django.contrib.auth import get_user_model
 from rest_framework.test import APITestCase
 
-from .models import (Lot, MouvementStockAliment, ReformePoule, SuiviQuotidien, TransactionFinanciere,
+from .models import (Lot, MouvementStockAliment, PertePoule, ReformePoule, SuiviQuotidien, TransactionFinanciere,
                      aujourd_hui)
 
 User = get_user_model()
@@ -34,8 +34,8 @@ class ModuleALotsTests(BaseTest):
         self.assertEqual(self.lot.age_semaines(), 22)
 
     def test_effectif_initial_moins_deces_moins_reformes(self):
-        SuiviQuotidien.objects.create(lot=self.lot, date=self.today - timedelta(days=2), nb_deces=3)
-        SuiviQuotidien.objects.create(lot=self.lot, date=self.today - timedelta(days=1), nb_deces=2)
+        PertePoule.objects.create(lot=self.lot, date=self.today - timedelta(days=2), nombre=3)
+        PertePoule.objects.create(lot=self.lot, date=self.today - timedelta(days=1), nombre=2)
         ReformePoule.objects.create(lot=self.lot, date=self.today, quantite_vendue=10, prix_total=Decimal("50"))
         self.assertEqual(self.lot.effectif_actuel(), 100 - 5 - 10)
         # Effectif au matin d'hier : seuls les décès d'avant-hier sont déduits
@@ -110,6 +110,63 @@ class ModuleCPonteTests(BaseTest):
         self.assertEqual(self.client.post("/api/transactions/", vente).status_code, 201)
         self.assertEqual(self.client.post("/api/transactions/", vente).status_code, 200)
         self.assertEqual(TransactionFinanciere.objects.filter(categorie="VENTE_OEUFS").count(), 1)
+
+
+class PertesTests(BaseTest):
+    def test_exploitant_declare_une_perte_avec_cause(self):
+        self.en_exploitant()
+        r = self.client.post("/api/pertes/", {"lot": self.lot.id, "nombre": 2, "cause": "PREDATEUR",
+                                              "commentaire": "Renard"})
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(r.data["cause_libelle"], "Prédateur")
+        self.assertEqual(r.data["saisi_par_nom"], "papa")
+        self.assertEqual(self.lot.effectif_actuel(), 98)
+
+    def test_plusieurs_pertes_le_meme_jour_et_total_dans_la_saisie(self):
+        self.en_exploitant()
+        for n, cause in ((1, "MALADIE"), (3, "CHALEUR")):
+            self.client.post("/api/pertes/", {"lot": self.lot.id, "nombre": n, "cause": cause})
+        self.client.post("/api/suivis/", {"lot": self.lot.id, "date": self.today, "oeufs_intacts": 80})
+        r = self.client.get("/api/suivis/", {"lot": self.lot.id, "debut": self.today, "fin": self.today})
+        self.assertEqual(r.data[0]["nb_deces"], 4)
+        terrain = self.client.get("/api/tableau-de-bord/terrain/").data
+        self.assertEqual(terrain["pertes_du_jour"], 4)
+        self.assertTrue(any(c["value"] == "VOL" for c in terrain["causes_perte"]))
+        # La perte du jour ne change pas l'effectif du matin (taux de ponte du jour)
+        self.assertEqual(terrain["lots"][0]["effectif_matin"], 100)
+
+    def test_perte_limitee_a_l_effectif_et_pas_dans_le_futur(self):
+        self.en_exploitant()
+        r = self.client.post("/api/pertes/", {"lot": self.lot.id, "nombre": 101})
+        self.assertEqual(r.status_code, 400)
+        r = self.client.post("/api/pertes/", {"lot": self.lot.id, "nombre": 1,
+                                              "date": self.today + timedelta(days=1)})
+        self.assertEqual(r.status_code, 400)
+
+    def test_exploitant_corrige_mais_ne_supprime_pas(self):
+        p = PertePoule.objects.create(lot=self.lot, nombre=5)
+        self.en_exploitant()
+        r = self.client.patch(f"/api/pertes/{p.id}/", {"nombre": 4})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.lot.effectif_actuel(), 96)
+        self.assertEqual(self.client.delete(f"/api/pertes/{p.id}/").status_code, 403)
+        self.en_admin()
+        self.assertEqual(self.client.delete(f"/api/pertes/{p.id}/").status_code, 204)
+
+    def test_perte_hors_ligne_rejouee_une_seule_fois(self):
+        self.en_exploitant()
+        cid = str(uuid.uuid4())
+        for _ in range(2):
+            self.client.post("/api/pertes/", {"lot": self.lot.id, "nombre": 1, "client_uuid": cid})
+        self.assertEqual(PertePoule.objects.count(), 1)
+
+    def test_pilotage_mortalite_par_cause(self):
+        PertePoule.objects.create(lot=self.lot, nombre=2, cause="MALADIE")
+        PertePoule.objects.create(lot=self.lot, nombre=1, cause="PREDATEUR")
+        self.en_admin()
+        d = self.client.get("/api/tableau-de-bord/pilotage/").data
+        self.assertEqual(d["indicateurs"]["deces"], 3)
+        self.assertEqual(d["mortalite_par_motif"][0], {"motif": "Maladie", "deces": 2})
 
 
 class PermissionsTests(BaseTest):

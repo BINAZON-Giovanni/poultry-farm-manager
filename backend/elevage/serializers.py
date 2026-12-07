@@ -1,10 +1,11 @@
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db.models import Sum
 from rest_framework import serializers
 
-from .models import (CourbeReference, Lot, MouvementStockAliment, Parametres, ReformePoule,
-                     RegleRationnement, SuiviQuotidien, TransactionFinanciere)
+from .models import (CourbeReference, Lot, MouvementStockAliment, Parametres, PertePoule, ReformePoule,
+                     RegleRationnement, SuiviQuotidien, TransactionFinanciere, aujourd_hui)
 from .permissions import ROLE_ADMIN, est_admin, role_de
 
 User = get_user_model()
@@ -143,18 +144,25 @@ class SuiviQuotidienSerializer(serializers.ModelSerializer):
     effectif_du_jour = serializers.IntegerField(read_only=True)
     taux_ponte = serializers.FloatField(read_only=True)
     ration_theorique_kg = serializers.SerializerMethodField()
+    nb_deces = serializers.SerializerMethodField()  # pertes déclarées ce jour-là (lecture seule)
     saisi_par_nom = serializers.SerializerMethodField()
 
     class Meta:
         model = SuiviQuotidien
         fields = ["id", "lot", "lot_nom", "date", "oeufs_intacts", "oeufs_casses", "oeufs_pondus", "nb_deces",
-                  "motif_deces", "aliment_distribue_kg", "commentaire", "effectif_du_jour", "taux_ponte",
+                  "aliment_distribue_kg", "commentaire", "effectif_du_jour", "taux_ponte",
                   "ration_theorique_kg", "saisi_par_nom", "modifie_le", "client_uuid"]
         read_only_fields = ["modifie_le"]
         validators = []  # l'unicité (lot, date) est gérée par une mise à jour automatique (upsert)
 
     def get_ration_theorique_kg(self, obj):
         return obj.lot.ration_du_jour_kg(obj.date)
+
+    def get_nb_deces(self, obj):
+        n = getattr(obj, "nb_deces_jour", None)
+        if n is None:
+            n = obj.lot.pertes.filter(date=obj.date).aggregate(n=Sum("nombre"))["n"]
+        return n or 0
 
     def get_saisi_par_nom(self, obj):
         return nom_utilisateur(obj.saisi_par)
@@ -164,12 +172,40 @@ class SuiviQuotidienSerializer(serializers.ModelSerializer):
         jour = attrs.get("date") or self.instance.date
         if lot.statut != Lot.Statut.ACTIF:
             raise serializers.ValidationError({"lot": "Ce lot est réformé : plus de saisie possible."})
-        deces = attrs.get("nb_deces", self.instance.nb_deces if self.instance else 0)
-        effectif = lot.effectif_debut_journee(jour)
-        if deces > effectif:
-            raise serializers.ValidationError({"nb_deces": f"Le lot ne compte que {effectif} poules ce jour-là."})
         if jour < lot.date_arrivee:
             raise serializers.ValidationError({"date": "Date antérieure à l'arrivée du lot."})
+        return attrs
+
+
+class PertePouleSerializer(serializers.ModelSerializer):
+    client_uuid = serializers.UUIDField(required=False, allow_null=True, write_only=True)
+    lot_nom = serializers.CharField(source="lot.nom", read_only=True)
+    cause_libelle = serializers.CharField(source="get_cause_display", read_only=True)
+    saisi_par_nom = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PertePoule
+        fields = ["id", "lot", "lot_nom", "date", "nombre", "cause", "cause_libelle", "commentaire",
+                  "saisi_par_nom", "modifie_le", "client_uuid"]
+        read_only_fields = ["modifie_le"]
+
+    def get_saisi_par_nom(self, obj):
+        return nom_utilisateur(obj.saisi_par)
+
+    def validate(self, attrs):
+        lot = attrs.get("lot") or self.instance.lot
+        jour = attrs.get("date") or (self.instance.date if self.instance else aujourd_hui())
+        if lot.statut != Lot.Statut.ACTIF and not self.instance:
+            raise serializers.ValidationError({"lot": "Ce lot est réformé : plus de saisie possible."})
+        if jour < lot.date_arrivee:
+            raise serializers.ValidationError({"date": "Date antérieure à l'arrivée du lot."})
+        if jour > aujourd_hui():
+            raise serializers.ValidationError({"date": "Impossible de déclarer une perte dans le futur."})
+        nombre = attrs.get("nombre", self.instance.nombre if self.instance else 0)
+        meme_lot = self.instance and self.instance.lot_id == lot.id
+        dispo = lot.effectif_actuel() + (self.instance.nombre if meme_lot else 0)
+        if nombre > dispo:
+            raise serializers.ValidationError({"nombre": f"Il ne reste que {dispo} poules dans ce lot."})
         return attrs
 
 

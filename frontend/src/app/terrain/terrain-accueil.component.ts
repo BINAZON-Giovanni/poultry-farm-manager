@@ -15,7 +15,10 @@ import { SyncService } from '../core/sync.service';
         <h1>Aujourd’hui</h1>
         <p class="muted">{{ data()?.date | date: 'EEEE d MMMM y' }}</p>
       </div>
-      <a class="btn" routerLink="/terrain/ventes">Enregistrer une vente</a>
+      <div class="actions">
+        <a class="btn" routerLink="/terrain/pertes">🪦 Déclarer une perte</a>
+        <a class="btn" routerLink="/terrain/ventes">💶 Enregistrer une vente</a>
+      </div>
     </div>
 
     @if (erreur()) { <p class="carte erreur-texte">{{ erreur() }}</p> }
@@ -23,7 +26,7 @@ import { SyncService } from '../core/sync.service';
     @if (data(); as d) {
       <div class="grille stats">
         <div class="carte stat"><div class="libelle">Poules vivantes</div><div class="valeur">{{ d.effectif_total | number }}</div>
-          <div class="sous">{{ d.lots.length }} lot(s) actif(s)</div></div>
+          <div class="sous">{{ d.lots.length }} lot(s) actif(s)@if (d.pertes_du_jour) { · <strong class="negatif">−{{ d.pertes_du_jour }} aujourd’hui</strong> }</div></div>
         <div class="carte stat"><div class="libelle">Œufs ramassés</div><div class="valeur">{{ d.oeufs_du_jour | number }}</div>
           <div class="sous">{{ plateaux(d.oeufs_du_jour, d.parametres.oeufs_par_plateau) }}
             @if (d.taux_ponte_du_jour !== null) { · ponte {{ d.taux_ponte_du_jour | number: '1.0-1' }} % }</div></div>
@@ -77,7 +80,7 @@ import { SyncService } from '../core/sync.service';
               <p class="petit muted">{{ lot.grammes_par_poule_jour }} g par poule et par jour</p>
             }
             @if (lot.suivi_du_jour; as s) {
-              <p class="petit">{{ s.oeufs_intacts + s.oeufs_casses }} œufs ({{ s.oeufs_casses }} cassés) · {{ s.nb_deces }} décès ·
+              <p class="petit">{{ s.oeufs_intacts + s.oeufs_casses }} œufs ({{ s.oeufs_casses }} cassés) · {{ lot.pertes_du_jour }} perte(s) ·
                 {{ s.aliment_distribue_kg ?? 0 | number: '1.0-2' }} kg distribués</p>
             }
             <a class="btn primaire large" [routerLink]="['/terrain/saisie', lot.id]" [queryParams]="{ date: d.date }">

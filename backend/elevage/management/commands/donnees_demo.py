@@ -12,7 +12,7 @@ from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
-from elevage.models import (CourbeReference, Lot, MouvementStockAliment, Parametres, ReformePoule,
+from elevage.models import (CourbeReference, Lot, MouvementStockAliment, Parametres, PertePoule, ReformePoule,
                             SuiviQuotidien, TransactionFinanciere, aujourd_hui)
 
 
@@ -73,10 +73,13 @@ class Command(BaseCommand):
                 casses = int(pondus * random.uniform(0.01, 0.03))
                 deces = 1 if random.random() < 0.12 else 0
                 SuiviQuotidien.objects.create(
-                    lot=lot, date=d, oeufs_intacts=pondus - casses, oeufs_casses=casses, nb_deces=deces,
-                    motif_deces=random.choice(["Maladie", "Picage", "Inconnu", "Étouffement"]) if deces else "",
+                    lot=lot, date=d, oeufs_intacts=pondus - casses, oeufs_casses=casses,
                     aliment_distribue_kg=(lot.ration_du_jour_kg(d) * Decimal(str(round(random.uniform(.97, 1.03), 2)))).quantize(Decimal("0.1")),
                     saisi_par=papa)
+                if deces:
+                    PertePoule.objects.create(
+                        lot=lot, date=d, nombre=deces, saisi_par=papa,
+                        cause=random.choice(["MALADIE", "PICAGE", "INCONNUE", "ETOUFFEMENT", "PREDATEUR"]))
 
         # Ventes d'œufs (2 par semaine) et charges mensuelles
         for j in range(0, jours, 3):

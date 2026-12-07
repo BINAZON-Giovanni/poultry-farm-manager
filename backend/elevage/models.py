@@ -1,7 +1,8 @@
 """Modèles métier du poulailler (poules pondeuses).
 
 Tables principales du cahier des charges :
-Lot, RegleRationnement, SuiviQuotidien, ReformePoule, MouvementStockAliment, TransactionFinanciere.
+Lot, RegleRationnement, SuiviQuotidien, ReformePoule, MouvementStockAliment, TransactionFinanciere,
+plus PertePoule (mortalité : une ligne par perte déclarée, avec sa cause).
 Tables de paramétrage : Parametres (singleton) et CourbeReference (courbe théorique de ponte de la souche).
 
 Écritures automatiques (pour que la trésorerie et le stock restent cohérents) :
@@ -63,12 +64,12 @@ class Lot(models.Model):
     def age_semaines(self, a_la_date=None):
         return self.age_jours(a_la_date) // 7
 
-    # Effectif : initial - Σ décès - Σ réformes
+    # Effectif : initial - Σ pertes (décès) - Σ réformes
     def total_deces(self, avant=None):
-        qs = self.suivis.all()
+        qs = self.pertes.all()
         if avant:
             qs = qs.filter(date__lt=avant)
-        return qs.aggregate(n=Sum("nb_deces"))["n"] or 0
+        return qs.aggregate(n=Sum("nombre"))["n"] or 0
 
     def total_reformes(self, avant=None):
         qs = self.reformes.all()
@@ -206,8 +207,6 @@ class SuiviQuotidien(models.Model):
     date = models.DateField(default=aujourd_hui)
     oeufs_intacts = models.PositiveIntegerField(default=0)
     oeufs_casses = models.PositiveIntegerField(default=0, help_text="Cassés ou impropres")
-    nb_deces = models.PositiveIntegerField(default=0)
-    motif_deces = models.CharField(max_length=255, blank=True)
     aliment_distribue_kg = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
     commentaire = models.TextField(blank=True)
     client_uuid = models.UUIDField(null=True, blank=True, unique=True, editable=False)
@@ -256,6 +255,39 @@ class SuiviQuotidien(models.Model):
                 mvt.save()
             elif existant:
                 existant.delete()
+
+
+class PertePoule(models.Model):
+    """Poules perdues (mortes, tuées par un prédateur, volées…) : déduites de l'effectif du lot."""
+
+    class Cause(models.TextChoices):
+        MALADIE = "MALADIE", "Maladie"
+        PREDATEUR = "PREDATEUR", "Prédateur"
+        ETOUFFEMENT = "ETOUFFEMENT", "Étouffement"
+        PICAGE = "PICAGE", "Picage"
+        CHALEUR = "CHALEUR", "Chaleur"
+        ACCIDENT = "ACCIDENT", "Accident"
+        VOL = "VOL", "Vol / disparition"
+        INCONNUE = "INCONNUE", "Cause inconnue"
+
+    lot = models.ForeignKey(Lot, on_delete=models.CASCADE, related_name="pertes")
+    date = models.DateField(default=aujourd_hui)
+    nombre = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    cause = models.CharField(max_length=12, choices=Cause.choices, default=Cause.INCONNUE)
+    commentaire = models.TextField(blank=True)
+    client_uuid = models.UUIDField(null=True, blank=True, unique=True, editable=False)
+    saisi_par = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                  related_name="+")
+    cree_le = models.DateTimeField(auto_now_add=True)
+    modifie_le = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-date", "-id"]
+        verbose_name = "perte de poules"
+        verbose_name_plural = "pertes de poules"
+
+    def __str__(self):
+        return f"{self.nombre} poule(s) – {self.lot} ({self.date}, {self.get_cause_display()})"
 
 
 class ReformePoule(models.Model):

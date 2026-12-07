@@ -6,7 +6,7 @@ from decimal import Decimal
 from django.db.models import Q, Sum
 from django.db.models.functions import TruncMonth
 
-from .models import (CourbeReference, Lot, MouvementStockAliment, Parametres, SuiviQuotidien,
+from .models import (CourbeReference, Lot, MouvementStockAliment, Parametres, PertePoule, SuiviQuotidien,
                      TransactionFinanciere, TypeAliment, aujourd_hui)
 
 D0 = Decimal("0")
@@ -21,8 +21,8 @@ def serie_lot(lot, debut=None, fin=None):
     suivis = list(lot.suivis.order_by("date"))
     reformes = list(lot.reformes.order_by("date").values("date", "quantite_vendue"))
     sorties = defaultdict(int)  # sorties par date
-    for s in suivis:
-        sorties[s.date] += s.nb_deces
+    for p in lot.pertes.values("date", "nombre"):
+        sorties[p["date"]] += p["nombre"]
     for r in reformes:
         sorties[r["date"]] += r["quantite_vendue"]
     dates_sorties = sorted(sorties)
@@ -36,7 +36,7 @@ def serie_lot(lot, debut=None, fin=None):
         effectif = max(0, lot.effectif_initial - cumul)
         resultat.append({
             "date": s.date, "effectif": effectif, "pondus": s.oeufs_pondus, "intacts": s.oeufs_intacts,
-            "casses": s.oeufs_casses, "deces": s.nb_deces, "motif": s.motif_deces,
+            "casses": s.oeufs_casses,
             "aliment_kg": s.aliment_distribue_kg or D0, "age_semaines": lot.age_semaines(s.date),
         })
     return resultat
@@ -79,6 +79,7 @@ def tableau_de_bord_terrain():
     for lot in Lot.objects.filter(statut=Lot.Statut.ACTIF):
         regle = lot.regle_ration()
         suivi = lot.suivis.filter(date=jour).first()
+        pertes_jour = lot.pertes.filter(date=jour).aggregate(n=Sum("nombre"))["n"] or 0
         lots.append({
             "id": lot.id, "nom": lot.nom, "souche": lot.souche,
             "age_semaines": lot.age_semaines(), "age_jours": lot.age_jours(),
@@ -87,9 +88,10 @@ def tableau_de_bord_terrain():
             "type_aliment": regle.type_aliment if regle else None,
             "type_aliment_libelle": regle.get_type_aliment_display() if regle else None,
             "grammes_par_poule_jour": _r(regle.grammes_par_poule_jour, 1) if regle else None,
+            "pertes_du_jour": pertes_jour,
             "suivi_du_jour": {
                 "id": suivi.id, "oeufs_intacts": suivi.oeufs_intacts, "oeufs_casses": suivi.oeufs_casses,
-                "nb_deces": suivi.nb_deces, "aliment_distribue_kg": _r(suivi.aliment_distribue_kg),
+                "nb_deces": pertes_jour, "aliment_distribue_kg": _r(suivi.aliment_distribue_kg),
                 "taux_ponte": suivi.taux_ponte,
             } if suivi else None,
         })
@@ -103,6 +105,9 @@ def tableau_de_bord_terrain():
         "oeufs_du_jour": oeufs,
         "taux_ponte_du_jour": round(oeufs / effectif_saisi * 100, 1) if effectif_saisi else None,
         "saisies_a_faire": [l["nom"] for l in lots if not l["suivi_du_jour"]],
+        "pertes_du_jour": sum(l["pertes_du_jour"] for l in lots),
+        # Gardées en cache sur la tablette : la déclaration de perte fonctionne hors-ligne
+        "causes_perte": [{"value": v, "label": l} for v, l in PertePoule.Cause.choices],
         "lots": lots,
         "stock": etat_stock(),
         "parametres": {"oeufs_par_plateau": Parametres.get().oeufs_par_plateau,
@@ -123,22 +128,28 @@ def tableau_de_bord_pilotage(debut, fin, lot_id=None):
     # --- Production & mortalité sur la période
     stats_lot = {}
     jours = defaultdict(lambda: {"pondus": 0, "intacts": 0, "effectif": 0, "deces": 0, "aliment_kg": D0})
-    motifs = defaultdict(int)
     for lot in lots_periode:
         serie = serie_lot(lot, debut, fin)
         st = {"pondus": 0, "intacts": 0, "effectif_jours": 0, "deces": 0, "aliment_kg": D0}
         for p in serie:
             j = jours[p["date"]]
-            for k in ("pondus", "intacts", "deces"):
+            for k in ("pondus", "intacts"):
                 j[k] += p[k]
                 st[k] += p[k]
             j["effectif"] += p["effectif"]
             j["aliment_kg"] += p["aliment_kg"]
             st["effectif_jours"] += p["effectif"]
             st["aliment_kg"] += p["aliment_kg"]
-            if p["deces"]:
-                motifs[p["motif"].strip() or "Non précisé"] += p["deces"]
         stats_lot[lot.id] = st
+
+    # Pertes de la période (comptées même les jours sans saisie de ponte)
+    motifs = defaultdict(int)
+    pertes = PertePoule.objects.filter(date__gte=debut, date__lte=fin)
+    for p in pertes.values("date", "lot_id", "cause", "nombre"):
+        jours[p["date"]]["deces"] += p["nombre"]
+        motifs[PertePoule.Cause(p["cause"]).label] += p["nombre"]
+        if p["lot_id"] in stats_lot:
+            stats_lot[p["lot_id"]]["deces"] += p["nombre"]
 
     pondus = sum(s["pondus"] for s in stats_lot.values())
     intacts = sum(s["intacts"] for s in stats_lot.values())

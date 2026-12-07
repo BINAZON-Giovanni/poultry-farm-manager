@@ -2,6 +2,8 @@ from datetime import date, timedelta
 
 from django.contrib.auth import authenticate, get_user_model
 from django.db import transaction
+from django.db.models import OuterRef, Subquery, Sum
+from django.db.models.functions import Coalesce
 from django.http import FileResponse, Http404
 from django.conf import settings
 from rest_framework import status, viewsets
@@ -14,11 +16,11 @@ from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 
 from . import services
-from .models import (CourbeReference, Lot, MouvementStockAliment, Parametres, ReformePoule,
+from .models import (CourbeReference, Lot, MouvementStockAliment, Parametres, PertePoule, ReformePoule,
                      RegleRationnement, SuiviQuotidien, TransactionFinanciere, TypeAliment)
 from .permissions import AdminOuLecture, EstAdmin, SaisieTerrain, est_admin, role_de
 from .serializers import (CourbeReferenceSerializer, LotSerializer, MouvementStockSerializer,
-                          ParametresSerializer, ReformePouleSerializer, RegleRationnementSerializer,
+                          ParametresSerializer, PertePouleSerializer, ReformePouleSerializer, RegleRationnementSerializer,
                           SuiviQuotidienSerializer, TransactionSerializer, UtilisateurSerializer,
                           nom_utilisateur)
 
@@ -158,7 +160,10 @@ class SuiviQuotidienViewSet(IdempotentCreateMixin, PeriodeMixin, viewsets.ModelV
     permission_classes = [SaisieTerrain]
 
     def get_queryset(self):
-        qs = SuiviQuotidien.objects.select_related("lot", "saisi_par")
+        pertes_du_jour = (PertePoule.objects.filter(lot=OuterRef("lot"), date=OuterRef("date"))
+                          .values("lot").annotate(n=Sum("nombre")).values("n"))
+        qs = (SuiviQuotidien.objects.select_related("lot", "saisi_par")
+              .annotate(nb_deces_jour=Coalesce(Subquery(pertes_du_jour), 0)))
         if self.action == "list" and not any(k in self.request.query_params for k in ("debut", "fin")):
             qs = qs.filter(date__gte=services.aujourd_hui() - timedelta(days=30))
         return self.filtrer_periode(qs)
@@ -173,6 +178,22 @@ class SuiviQuotidienViewSet(IdempotentCreateMixin, PeriodeMixin, viewsets.ModelV
             serializer.save(saisi_par=request.user)
             return Response(serializer.data, status=status.HTTP_200_OK)
         return super().create(request, *args, **kwargs)
+
+    def perform_update(self, serializer):
+        serializer.save(saisi_par=self.request.user)
+
+
+class PertePouleViewSet(IdempotentCreateMixin, PeriodeMixin, viewsets.ModelViewSet):
+    """Pertes de poules : l'exploitant peut déclarer et corriger, seul l'admin supprime."""
+    serializer_class = PertePouleSerializer
+    permission_classes = [SaisieTerrain]
+
+    def get_queryset(self):
+        qs = PertePoule.objects.select_related("lot", "saisi_par")
+        cause = self.request.query_params.get("cause")
+        if cause:
+            qs = qs.filter(cause=cause)
+        return self.filtrer_periode(qs)
 
     def perform_update(self, serializer):
         serializer.save(saisi_par=self.request.user)
@@ -286,6 +307,7 @@ def choix(request):
         "types_aliment": [{"value": v, "label": l} for v, l in TypeAliment.choices],
         "categories_recette": [{"value": v, "label": l} for v, l in cats.choices if v in TransactionFinanciere.CATEGORIES_RECETTE],
         "categories_depense": [{"value": v, "label": l} for v, l in cats.choices if v not in TransactionFinanciere.CATEGORIES_RECETTE],
+        "causes_perte": [{"value": v, "label": l} for v, l in PertePoule.Cause.choices],
     })
 
 

@@ -15,6 +15,7 @@ export const routes: Routes = [
       { path: 'terrain', title: 'Aujourd’hui', loadComponent: () => import('./terrain/terrain-accueil.component').then((m) => m.TerrainAccueilComponent) },
       { path: 'terrain/saisie/:lotId', title: 'Saisie du jour', loadComponent: () => import('./terrain/saisie-jour.component').then((m) => m.SaisieJourComponent) },
       { path: 'terrain/ventes', title: 'Ventes', loadComponent: () => import('./terrain/ventes.component').then((m) => m.VentesComponent) },
+      { path: 'terrain/pertes', title: 'Pertes', loadComponent: () => import('./terrain/pertes.component').then((m) => m.PertesComponent) },
       { path: 'terrain/historique', title: 'Historique', loadComponent: () => import('./terrain/historique.component').then((m) => m.HistoriqueComponent) },
       { path: 'compte', title: 'Mon compte', loadComponent: () => import('./pages/compte.component').then((m) => m.CompteComponent) },
       // Vue « Pilotage » et paramétrage : administrateur uniquement

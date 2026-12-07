@@ -28,6 +28,7 @@ export interface ListesChoix {
   types_aliment: Choix[];
   categories_recette: Choix[];
   categories_depense: Choix[];
+  causes_perte: Choix[];
 }
 
 export interface Lot {
@@ -65,13 +66,27 @@ export interface SuiviQuotidien {
   oeufs_intacts: number;
   oeufs_casses: number;
   oeufs_pondus?: number;
-  nb_deces: number;
-  motif_deces: string;
+  /** Pertes déclarées ce jour-là pour ce lot (lecture seule, voir PertePoule). */
+  nb_deces?: number;
   aliment_distribue_kg: number | null;
   commentaire: string;
   effectif_du_jour?: number;
   taux_ponte?: number | null;
   ration_theorique_kg?: number;
+  saisi_par_nom?: string | null;
+  modifie_le?: string;
+  client_uuid?: string;
+}
+
+export interface PertePoule {
+  id?: number;
+  lot: number;
+  lot_nom?: string;
+  date: string;
+  nombre: number;
+  cause: string;
+  cause_libelle?: string;
+  commentaire: string;
   saisi_par_nom?: string | null;
   modifie_le?: string;
   client_uuid?: string;
@@ -155,6 +170,7 @@ export interface LotTerrain {
   type_aliment: string | null;
   type_aliment_libelle: string | null;
   grammes_par_poule_jour: number | null;
+  pertes_du_jour: number;
   suivi_du_jour: {
     id: number;
     oeufs_intacts: number;
@@ -172,6 +188,8 @@ export interface TableauTerrain {
   oeufs_du_jour: number;
   taux_ponte_du_jour: number | null;
   saisies_a_faire: string[];
+  pertes_du_jour: number;
+  causes_perte: Choix[];
   lots: LotTerrain[];
   stock: EtatStock;
   parametres: { oeufs_par_plateau: number; prix_plateau_defaut: number | null };

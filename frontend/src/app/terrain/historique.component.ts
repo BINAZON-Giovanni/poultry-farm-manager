@@ -19,7 +19,7 @@ import { SyncService } from '../core/sync.service';
         <div class="tableau-defile">
           <table>
             <thead><tr><th>Date</th><th>Lot</th><th class="droite">Œufs</th><th class="droite">Cassés</th><th class="droite">Ponte</th>
-              <th class="droite">Décès</th><th class="droite">Aliment</th><th>Saisi par</th><th></th></tr></thead>
+              <th class="droite">Pertes</th><th class="droite">Aliment</th><th>Saisi par</th><th></th></tr></thead>
             <tbody>
               @for (s of suivis(); track s.id) {
                 <tr>
@@ -28,7 +28,7 @@ import { SyncService } from '../core/sync.service';
                   <td class="droite">{{ s.oeufs_intacts | number }}</td>
                   <td class="droite">{{ s.oeufs_casses }}</td>
                   <td class="droite">{{ s.taux_ponte !== null ? (s.taux_ponte | number: '1.0-1') + ' %' : '—' }}</td>
-                  <td class="droite">{{ s.nb_deces }}@if (s.motif_deces) { <span class="muted petit"> ({{ s.motif_deces }})</span> }</td>
+                  <td class="droite">{{ s.nb_deces ?? 0 }}</td>
                   <td class="droite">{{ s.aliment_distribue_kg ?? 0 | number: '1.0-2' }} kg</td>
                   <td class="muted">{{ s.saisi_par_nom }}</td>
                   <td><a class="btn petit" [routerLink]="['/terrain/saisie', s.lot]" [queryParams]="{ date: s.date }">Modifier</a></td>

@@ -10,15 +10,16 @@ Application de gestion d'un poulailler : lots, ponte, alimentation et stock, fin
 | Profil | Qui | Droits | Écrans |
 |---|---|---|---|
 | **Administrateur** (superuser) | toi | Tout : création, modification, suppression, paramétrage | Pilotage, Terrain, Lots, Rations, Stock, Finances, Utilisateurs |
-| **Exploitant** (terrain) | ton père | Ajout + modification des saisies du jour et des ventes. **Pas de suppression**, pas d'accès aux finances | Aujourd'hui, Ventes, Historique |
+| **Exploitant** (terrain) | ton père | Ajout + modification des saisies du jour, des pertes et des ventes. **Pas de suppression**, pas d'accès aux finances | Aujourd'hui, Pertes, Ventes, Historique |
 
 Les droits sont vérifiés côté serveur (`backend/elevage/permissions.py`) et dans l'interface (guards Angular, `frontend/src/app/core/guards.ts`).
 
 ## Modules
 
-- **A. Lots et cheptel** : âge en jours et en semaines, effectif vivant = initial − Σ décès − Σ réformes. Le prix d'achat crée automatiquement une dépense.
+- **A. Lots et cheptel** : âge en jours et en semaines, effectif vivant = initial − Σ pertes − Σ réformes. Le prix d'achat crée automatiquement une dépense.
+- **Pertes** : écran dédié pour déclarer les poules mortes, tuées ou disparues, avec leur cause (maladie, prédateur, chaleur, vol…). Plusieurs pertes possibles par jour, utilisable hors-ligne, résumé par cause dans le Pilotage.
 - **B. Alimentation et stock** : une grille de rationnement par tranche d'âge. Ration du jour (kg) = effectif × g/poule ÷ 1000. Un achat de sacs entre dans le stock et crée une dépense. La distribution saisie chaque jour sort automatiquement du stock (ajustable). Une alerte s'affiche si le stock passe sous le seuil ou couvre moins de 7 jours.
-- **C. Ponte** : une saisie par lot et par jour (plateaux de 30 + unités convertis automatiquement, œufs cassés, mortalité, aliment). On y trouve le taux de ponte et l'indice de consommation (g d'aliment par œuf).
+- **C. Ponte** : une saisie par lot et par jour (plateaux de 30 + unités convertis automatiquement, œufs cassés, aliment, lien vers les pertes du jour). On y trouve le taux de ponte et l'indice de consommation (g d'aliment par œuf).
 - **D. Finances** : ventes d'œufs, réformes et fiente, avec suivi payé/impayé. Les dépenses sont classées par catégorie. Indicateurs : coût de revient d'un œuf et marge globale et par lot.
 - **E. Tableaux de bord** : vue Terrain (tablette) et vue Pilotage. Le Pilotage montre la courbe de ponte réelle comparée à la courbe théorique de la souche, la mortalité et le bilan mensuel.
 
@@ -90,7 +91,7 @@ backend/
   config/            réglages Django (variables d'environnement)
   elevage/
     models.py        Lot, RegleRationnement, SuiviQuotidien, ReformePoule,
-                     MouvementStockAliment, TransactionFinanciere, Parametres, CourbeReference
+                     MouvementStockAliment, TransactionFinanciere, PertePoule, Parametres, CourbeReference
     services.py      calculs : tableaux de bord, indicateurs, stock
     permissions.py   profils Administrateur / Exploitant
     views.py, urls.py, serializers.py   API REST (/api/…)
@@ -98,7 +99,7 @@ backend/
     tests.py
 frontend/src/app/
   core/      auth, intercepteur, guards, API, synchronisation hors-ligne
-  terrain/   vue tablette : accueil, saisie du jour, ventes, historique
+  terrain/   vue tablette : accueil, saisie du jour, pertes, ventes, historique
   admin/     pilotage, lots, rations, stock, finances, utilisateurs
   shared/    graphique SVG, compteur tactile, modale
 ```

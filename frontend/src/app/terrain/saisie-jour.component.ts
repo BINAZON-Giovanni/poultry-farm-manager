@@ -3,14 +3,12 @@ import { Component, computed, inject, input, numberAttribute, signal, OnInit } f
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { ApiService, messageErreur } from '../core/api.service';
-import { LotTerrain, SuiviQuotidien, TableauTerrain } from '../core/models';
+import { LotTerrain, PertePoule, SuiviQuotidien, TableauTerrain } from '../core/models';
 import { NotificationService, aujourdHui } from '../core/notification.service';
 import { SyncService } from '../core/sync.service';
 import { CompteurComponent } from '../shared/compteur.component';
 
-const MOTIFS = ['Maladie', 'Étouffement', 'Prédateur', 'Picage', 'Chaleur', 'Accident', 'Inconnu'];
-
-/** Saisie quotidienne d'un lot : ramassage, mortalité, alimentation. Fonctionne hors-ligne. */
+/** Saisie quotidienne d'un lot : ramassage, alimentation (les pertes ont leur écran). Fonctionne hors-ligne. */
 @Component({
   selector: 'app-saisie-jour',
   imports: [FormsModule, RouterLink, DecimalPipe, CompteurComponent],
@@ -62,22 +60,12 @@ const MOTIFS = ['Maladie', 'Étouffement', 'Prédateur', 'Picage', 'Chaleur', 'A
       </section>
 
       <section class="carte">
-        <h2>Mortalité</h2>
-        <div class="grille deux">
-          <div>
-            <label>Poules mortes</label>
-            <app-compteur [(valeur)]="deces" libelle="décès" />
-          </div>
-          @if (deces() > 0) {
-            <div>
-              <label for="motif">Motif</label>
-              <select id="motif" name="motif" [(ngModel)]="motif">
-                <option value="">— Choisir —</option>
-                @for (m of motifs; track m) { <option [value]="m">{{ m }}</option> }
-              </select>
-            </div>
-          }
+        <div class="ligne-entre">
+          <h2>🪦 Pertes du jour</h2>
+          <span class="badge" [class.accent]="pertesJour() > 0">{{ pertesJour() }} poule{{ pertesJour() > 1 ? 's' : '' }}</span>
         </div>
+        <p class="muted petit">Une poule morte, tuée ou disparue ? Déclarez-la avec sa cause.</p>
+        <a class="btn large" routerLink="/terrain/pertes" [queryParams]="{ lot: lotId(), date: date() }">Déclarer une perte</a>
       </section>
 
       <section class="carte">
@@ -115,7 +103,6 @@ export class SaisieJourComponent implements OnInit {
   private router = inject(Router);
   private notif = inject(NotificationService);
 
-  readonly motifs = MOTIFS;
   readonly lot = signal<LotTerrain | null>(null);
   readonly existant = signal<SuiviQuotidien | null>(null);
   readonly date = signal(aujourdHui());
@@ -123,9 +110,8 @@ export class SaisieJourComponent implements OnInit {
   readonly plateaux = signal(0);
   readonly unites = signal(0);
   readonly casses = signal(0);
-  readonly deces = signal(0);
+  readonly pertesJour = signal(0);
   readonly aliment = signal(0);
-  motif = '';
   commentaire = '';
   readonly erreur = signal('');
   readonly enCours = signal(false);
@@ -190,8 +176,18 @@ export class SaisieJourComponent implements OnInit {
     this.plateaux.set(Math.floor(intacts / this.parPlateau()));
     this.unites.set(intacts % this.parPlateau());
     this.casses.set(source?.oeufs_casses ?? 0);
-    this.deces.set(source?.nb_deces ?? 0);
-    this.motif = source?.motif_deces ?? '';
+    // Pertes du jour : celles du serveur + celles encore en attente d'envoi sur la tablette
+    const enAttente = this.sync.file()
+      .filter((i) => i.url === '/api/pertes/' && i.corps['lot'] === this.lotId() && i.corps['date'] === this.date())
+      .reduce((t, i) => t + Number(i.corps['nombre'] ?? 0), 0);
+    let serveur = this.date() === this.dateMax() ? (this.lot()?.pertes_du_jour ?? 0) : 0;
+    try {
+      const pertes = await this.api.get<PertePoule[]>('/api/pertes/', { lot: this.lotId(), debut: this.date(), fin: this.date() });
+      serveur = pertes.reduce((t, p) => t + p.nombre, 0);
+    } catch {
+      /* hors-ligne sans cache : valeur du tableau de bord */
+    }
+    this.pertesJour.set(serveur + enAttente);
     this.commentaire = source?.commentaire ?? '';
     this.aliment.set(source?.aliment_distribue_kg != null ? Number(source.aliment_distribue_kg) : this.rationTheorique());
   }
@@ -204,8 +200,6 @@ export class SaisieJourComponent implements OnInit {
       date: this.date(),
       oeufs_intacts: this.intacts(),
       oeufs_casses: this.casses(),
-      nb_deces: this.deces(),
-      motif_deces: this.deces() > 0 ? this.motif : '',
       aliment_distribue_kg: this.aliment(),
       commentaire: this.commentaire,
     };

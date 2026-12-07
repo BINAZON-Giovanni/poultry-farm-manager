@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import (CourbeReference, Lot, MouvementStockAliment, Parametres, ReformePoule,
+from .models import (CourbeReference, Lot, MouvementStockAliment, Parametres, PertePoule, ReformePoule,
                      RegleRationnement, SuiviQuotidien, TransactionFinanciere)
 
 
@@ -17,8 +17,15 @@ class RegleAdmin(admin.ModelAdmin):
 
 @admin.register(SuiviQuotidien)
 class SuiviAdmin(admin.ModelAdmin):
-    list_display = ("date", "lot", "oeufs_intacts", "oeufs_casses", "nb_deces", "aliment_distribue_kg", "saisi_par")
+    list_display = ("date", "lot", "oeufs_intacts", "oeufs_casses", "aliment_distribue_kg", "saisi_par")
     list_filter = ("lot",)
+    date_hierarchy = "date"
+
+
+@admin.register(PertePoule)
+class PerteAdmin(admin.ModelAdmin):
+    list_display = ("date", "lot", "nombre", "cause", "saisi_par")
+    list_filter = ("lot", "cause")
     date_hierarchy = "date"
 
 

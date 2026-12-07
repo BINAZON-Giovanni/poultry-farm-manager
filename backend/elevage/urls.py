@@ -8,6 +8,7 @@ router.register("utilisateurs", views.UtilisateurViewSet, basename="utilisateur"
 router.register("lots", views.LotViewSet, basename="lot")
 router.register("regles-rationnement", views.RegleRationnementViewSet, basename="regle")
 router.register("suivis", views.SuiviQuotidienViewSet, basename="suivi")
+router.register("pertes", views.PertePouleViewSet, basename="perte")
 router.register("reformes", views.ReformePouleViewSet, basename="reforme")
 router.register("stock", views.MouvementStockViewSet, basename="stock")
 router.register("transactions", views.TransactionViewSet, basename="transaction")
